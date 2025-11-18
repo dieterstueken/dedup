@@ -1,0 +1,47 @@
+plugins {
+    id "java"
+    id "idea"
+}
+
+version = '1.0'
+
+idea.project {
+    jdkName = '25'
+    languageLevel = JavaVersion.VERSION_21
+    vcs = 'Git'
+}
+
+allprojects {
+    apply plugin: 'idea'
+
+    group="dedup"
+
+    repositories {
+        mavenCentral()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    plugins.withType(JavaPlugin).configureEach {
+
+        idea {
+            module {
+                outputDir = file('build/idea/main')
+                testOutputDir = file('build/idea/test')
+            }
+        }
+
+        dependencies {
+            testImplementation 'org.junit.jupiter:junit-jupiter-engine:+'
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        }
+    }
+
+    test {
+        useJUnitPlatform()
+    }
+}
