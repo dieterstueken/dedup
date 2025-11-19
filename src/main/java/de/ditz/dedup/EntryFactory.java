@@ -8,7 +8,7 @@ import java.nio.file.Path;
  * Date: 19.11.25
  * Time: 11:01
  */
-class EntryFactory implements TreeFactory {
+public class EntryFactory implements TreeFactory {
 
     final int index;
     final TreeFactory factory;

@@ -41,7 +41,7 @@ public class Digester {
         return null;
     }
 
-    abstract class Task {
+    abstract static class Task {
 
         final Path path;
 

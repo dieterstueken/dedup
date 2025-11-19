@@ -15,8 +15,4 @@ public class PathElement {
     public PathElement(Path path) {
         this.path = path;
     }
-
-    public Path path() {
-        return path();
-    }
 }
