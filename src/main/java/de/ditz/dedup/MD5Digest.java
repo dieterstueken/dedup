@@ -9,46 +9,35 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
-public class MD5Digest {
+public class MD5Digest implements Comparable<MD5Digest> {
 
-    static final List<String> hex;
+    final Long lo;
 
-    static {
-        String digits = "0123456789abcdef";
-        StringBuilder sb = new StringBuilder(2);
-        List<String> tmp = new ArrayList<>(256);
-        for(int i=0; i<256; ++i) {
-            sb.append(digits.charAt((i >> 4) & 0xf));
-            sb.append(digits.charAt(i& 0xf));
-            tmp.add(sb.toString());
-            sb.setLength(0);
+    final Long hi;
+
+    MD5Digest(Long lo, Long hi) {
+        this.lo = lo;
+        this.hi = hi;
+    }
+
+    static MD5Digest create(byte[] digest) {
+        long lo=0, hi=0;
+        for(int i=0; i<8; ++i) {
+            lo <<= 8;
+            lo |= digest[i] & 0xFFL;
+
+            hi <<= 8;
+            hi |= digest[i+8] & 0xFFL;
         }
-        hex = List.copyOf(tmp);
-    }
 
-    final byte[] digest;
-
-    MD5Digest(byte[] digest) {
-        this.digest = digest;
-    }
-
-    public String hex(int i) {
-        return hex.get(digest[i] & 0xff);
+        return new MD5Digest(lo, hi);
     }
 
     @Override
     public String toString() {
-        return toString(0);
-    }
-
-    public String toString(int i) {
-        StringBuilder sb = new StringBuilder(2*digest.length);
-        while(i<digest.length) {
-            byte b=digest[i++];
-            sb.append(hex.get(b&0xff));
-        }
-        return sb.toString();
+        return String.format("%08x:%08x", lo, hi);
     }
 
     public static MD5Digest digest(Path path) throws IOException {
@@ -83,26 +72,34 @@ public class MD5Digest {
                 while(size!=0) {
                     byte b = (byte) (size&0xFF);
                     digest.update(b);
-                    size >>= 8;
+                    size >>>= 8;
                 }
             }
 
-            return new MD5Digest(digest.digest());
+            return MD5Digest.create(digest.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
     }
 
-    public Path resolve(int i) {
-        return resolve(null, i);
+    @Override
+    public int compareTo(MD5Digest other) {
+        int i = hi.compareTo(other.hi);
+        if(i==0)
+            i = lo.compareTo(other.lo);
+
+        return i;
     }
 
-    public Path resolve(Path path, int i) {
-        for(int k=0; k<i; ++k) {
-            String hex = hex(k);
-            path = path==null ? Path.of(hex) : path.resolve(hex);
-        }
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof MD5Digest md5Digest
+                && Objects.equals(lo, md5Digest.lo)
+                && Objects.equals(hi, md5Digest.hi);
+    }
 
-        return path;
+    @Override
+    public int hashCode() {
+        return lo.hashCode() ^ hi.hashCode();
     }
 }

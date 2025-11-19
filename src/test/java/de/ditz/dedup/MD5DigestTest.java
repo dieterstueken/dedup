@@ -37,8 +37,6 @@ class MD5DigestTest {
         assertEquals("462e3fcbeafd47e63eb6eba519c1defc", test(4096));
         assertEquals("e13768eb8c0f2cde48ec548236cf9187", test(0));
         assertEquals("e13768eb8c0f2cde48ec548236cf9187", test(-1));
-
-        System.out.println(MD5Digest.digest(testfile).resolve(tmpDir, 4));
     }
 
     String test(long size) throws IOException {

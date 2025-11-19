@@ -8,18 +8,17 @@ import java.util.Objects;
 
 public class Digester {
 
-    final Path digestRoot;
+    final DigestTree digestTree;
 
-    public Digester(Path digestRoot) {
-        this.digestRoot = digestRoot;
+    int created = 0;
+    int linked = 0;
+
+    public Digester(DigestTree digestTree) {
+        this.digestTree = digestTree;
     }
 
-    private static Digester open(Path digestRoot) throws IOException {
-        Files.createDirectories(digestRoot);
-        if(!Files.isDirectory(digestRoot)) {
-            throw new NotDirectoryException(digestRoot.toString());
-        }
-        return new Digester(digestRoot);
+    private static Digester open(String digestRoot) throws IOException {
+        return new Digester(DigestTree.root(digestRoot));
     }
 
     boolean digest(Path path) throws IOException {
@@ -52,30 +51,32 @@ public class Digester {
     }
 
     boolean digestFile(Path path, BasicFileAttributes attrs) throws IOException {
-        MD5Digest hash = MD5Digest.digest(path);
-        Path digestDir = hash.resolve(digestRoot, 4);
-        Files.createDirectories(digestDir);
+        MD5Digest digest = MD5Digest.digest(path);
 
-        Path digestFile = digestDir.resolve(hash.toString(4));
-        if(Files.isRegularFile(digestFile)) {
-            Object inode = Files.readAttributes(digestFile, BasicFileAttributes.class).fileKey();
-            if(!Objects.equals(inode, attrs.fileKey())) {
-                Files.delete(path);
-                Files.createLink(path, digestFile);
-                return true;
-            }
+        DigestFile file = digestTree.getFile(digest);
+        Object ino = file.fileKey();
+
+        if(ino==null) {
+            Files.createLink(file.path, path);
+            ++created;
+        } else if(!Objects.equals(ino, attrs.fileKey())) {
+            Files.delete(path);
+            Files.createLink(path, file.path);
+            ++linked;
+            return true;
         }
-        
+
         return false;
     }
 
     public static void main(String[] args) throws IOException {
         if(args.length > 1) {
-            Path digestRoot = Paths.get(args[0]);
-            Digester digester = Digester.open(digestRoot);
+            Digester digester = Digester.open(args[0]);
             for(int i=1;i<args.length;i++) {
                 digester.digest(Paths.get(args[i]));
             }
+
+            System.out.format("%,d created, %,d linked\n", digester.created, digester.linked);
         }
     }
 }
