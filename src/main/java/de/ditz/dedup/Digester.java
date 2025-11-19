@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
-import java.util.Objects;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ForkJoinTask;
 
 public class Digester {
 
@@ -21,59 +23,114 @@ public class Digester {
         return new Digester(DigestTree.root(digestRoot));
     }
 
-    boolean digest(Path path) throws IOException {
+    Task task(Path path) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
 
         if(attrs.isSymbolicLink()) {
-            return false;
+            return null;
         }
 
         if(attrs.isDirectory()) {
-            FileTime fileTime = attrs.lastModifiedTime();
-            try (DirectoryStream<Path> stream = Files.newDirectoryStream(path)) {
-                boolean modified = false;
-                for (Path entry: stream) {
-                    if(digest(entry))
-                        modified = true;
-                }
-                if(modified)
-                    Files.setLastModifiedTime(path, fileTime);
-            }
-
-            return false;
+            return new DirectoryTask(path, attrs);
         }
 
         if(attrs.isRegularFile()) {
-            return digestFile(path, attrs);
+            return new FileTask(path, attrs);
         }
 
-        return false;
+        return null;
     }
 
-    boolean digestFile(Path path, BasicFileAttributes attrs) throws IOException {
-        MD5Digest digest = MD5Digest.digest(path);
+    abstract class Task {
 
-        DigestFile file = digestTree.getFile(digest);
-        Object ino = file.fileKey();
+        final Path path;
 
-        if(ino==null) {
-            Files.createLink(file.path, path);
-            ++created;
-        } else if(!Objects.equals(ino, attrs.fileKey())) {
-            Files.delete(path);
-            Files.createLink(path, file.path);
-            ++linked;
-            return true;
+        final BasicFileAttributes attrs;
+
+        public Task(Path path, BasicFileAttributes attrs) {
+            this.path = path;
+            this.attrs = attrs;
         }
 
-        return false;
+        abstract boolean run() throws IOException;
+    }
+
+    class DirectoryTask extends Task {
+
+        public DirectoryTask(Path path, BasicFileAttributes attrs) {
+            super(path, attrs);
+        }
+
+        boolean run() throws IOException {
+            FileTime fileTime = attrs.lastModifiedTime();
+
+            List<Task> tasks = new ArrayList<>();
+
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(path)) {
+                for (Path entry: stream) {
+                    Task task = task(entry);
+                    if(task!=null)
+                        tasks.add(task);
+                }
+            }
+
+            // this joins all file tasks
+            for (Task task : tasks) {
+                if(task instanceof FileTask)
+                    task.run();
+            }
+
+            // verify modifications.
+            // this runs all directory tasks, too.
+            boolean modified = false;
+            for (Task task : tasks) {
+                modified |= task.run();
+            }
+
+            if(modified)
+                Files.setLastModifiedTime(path, fileTime);
+
+            return false;
+        }
+    }
+
+    class FileTask extends Task {
+
+        final ForkJoinTask<Boolean> task;
+
+        public FileTask(Path path, BasicFileAttributes attrs) {
+            super(path, attrs);
+
+            task = ForkJoinTask.adapt(this::execute);
+            task.fork();
+        }
+
+        boolean run() {
+            return task.join();
+        }
+
+        boolean execute() throws IOException {
+            MD5Digest digest = MD5Digest.digest(path);
+
+            DigestFile file = digestTree.getFile(digest);
+
+            DigestResult result = file.sync(path, attrs);
+
+            if(result== DigestResult.replaced)
+                ++linked;
+
+            if(result== DigestResult.created)
+                ++created;
+
+            return result== DigestResult.replaced;
+        }
     }
 
     public static void main(String[] args) throws IOException {
         if(args.length > 1) {
             Digester digester = Digester.open(args[0]);
             for(int i=1;i<args.length;i++) {
-                digester.digest(Paths.get(args[i]));
+                digester.task(Paths.get(args[i])).run();
             }
 
             System.out.format("%,d created, %,d linked\n", digester.created, digester.linked);
